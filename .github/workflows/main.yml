@@ -1,0 +1,102 @@
+name: Build Godot Project
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: 4.2.2
+  PROJECT_NAME: tactical-mobile-fps
+  EXPORT_NAME: TacticalMobileFPS
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Cache Godot editor and templates
+        uses: actions/cache@v4
+        id: cache-godot
+        with:
+          path: |
+            ~/.local/share/godot/export_templates
+            Godot_v${{ env.GODOT_VERSION }}-stable_linux.x86_64
+          key: godot-${{ env.GODOT_VERSION }}-${{ runner.os }}
+
+      - name: Setup Java 17 (for Android)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build-tools & platforms
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Download Godot Editor
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          chmod +x "Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+
+      - name: Download Godot Export Templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          TEMPLATE_FILE="Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${TEMPLATE_FILE}"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q "${TEMPLATE_FILE}" -d /tmp/templates
+          mv /tmp/templates/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Ensure executable bit
+        run: chmod +x "Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+
+      - name: Import project (headless)
+        run: |
+          mkdir -p build
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --editor --quit --path .
+
+      - name: Export Linux build
+        run: |
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --export-release "Linux" "build/linux/${EXPORT_NAME}.x86_64" --path .
+
+      - name: Export Android APK (debug)
+        run: |
+          mkdir -p build/android
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --export-debug "Android" "build/android/${EXPORT_NAME}.apk" --path .
+
+      - name: Export Web build
+        run: |
+          mkdir -p build/web
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --export-release "Web" "build/web/index.html" --path .
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-build
+          path: build/linux/
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: build/android/
+
+      - name: Upload Web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: build/web/
