@@ -75,6 +75,8 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           unzip -q "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -d /tmp/tpl
           mv /tmp/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+          echo "=== android templates ==="
+          ls -la "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/" | grep -i android || true
 
       - name: Import project
         run: |
@@ -83,31 +85,19 @@ jobs:
           ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
 
       - name: Export Android APK
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
         run: |
           mkdir -p build/android
           ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
             --headless \
             --audio-driver Dummy \
             --path . \
-            --export-debug "Android" "build/android/${EXPORT_NAME}.apk"
-
-      - name: Export Linux
-        run: |
-          mkdir -p build/linux
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
-            --headless \
-            --audio-driver Dummy \
-            --path . \
-            --export-release "Linux" "build/linux/${EXPORT_NAME}.x86_64"
-
-      - name: Export Web
-        run: |
-          mkdir -p build/web
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
-            --headless \
-            --audio-driver Dummy \
-            --path . \
-            --export-release "Web" "build/web/index.html"
+            --export-debug "Android" "build/android/${EXPORT_NAME}.apk" \
+            --verbose 2>&1 | tee /tmp/android_export.log
+          echo "=== last 50 lines ==="
+          tail -n 50 /tmp/android_export.log
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
