@@ -56,6 +56,17 @@ jobs:
             "platforms;android-34" \
             "build-tools;34.0.0" > /dev/null
 
+      - name: Create placeholder icons
+        run: |
+          mkdir -p icons
+          # минимальный PNG через base64 (1x1 прозрачный), Godot примет и его
+          echo "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" | base64 -d > icons/main_192x192.png
+          cp icons/main_192x192.png icons/adaptive_foreground_432x432.png
+          cp icons/main_192x192.png icons/adaptive_background_432x432.png
+          cp icons/main_192x192.png icons/icon_144x144.png
+          cp icons/main_192x192.png icons/icon_180x180.png
+          cp icons/main_192x192.png icons/icon_512x512.png
+
       - name: Install Godot
         run: |
           wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
@@ -69,6 +80,9 @@ jobs:
           unzip -q "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -d /tmp/tpl
           mv /tmp/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
 
+      - name: Install xvfb
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+
       - name: Import project
         run: |
           mkdir -p .godot
@@ -78,14 +92,13 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p build/android
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . \
-            --export-debug "Android" "build/android/${EXPORT_NAME}.apk"
-
-      - name: Export Linux
-        run: |
-          mkdir -p build/linux
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . \
-            --export-release "Linux" "build/linux/${EXPORT_NAME}.x86_64"
+          xvfb-run -a ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
+            --path . \
+            --export-debug "Android" "build/android/${EXPORT_NAME}.apk" \
+            --verbose
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
