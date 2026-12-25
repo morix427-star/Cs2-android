@@ -1,9 +1,8 @@
-name: Build Godot Project
+name: Build Godot
 
 on:
   push:
     branches: [ main ]
-  pull_request:
   workflow_dispatch:
 
 env:
@@ -16,17 +15,7 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Check project files
-        run: |
-          echo "=== ROOT ==="
-          ls -la
-          echo "=== project.godot ==="
-          test -f project.godot && echo "project.godot OK" || (echo "MISSING project.godot"; exit 1)
-          echo "=== export_presets.cfg ==="
-          test -f export_presets.cfg && echo "export_presets.cfg OK" || (echo "MISSING export_presets.cfg"; exit 1)
+      - uses: actions/checkout@v4
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -34,12 +23,44 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Generate debug keystore
+        run: |
+          mkdir -p build
+          keytool -genkeypair -v \
+            -keystore "$GITHUB_WORKSPACE/build/debug.keystore" \
+            -alias androiddebugkey \
+            -storepass android -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Setup Android SDK
+        run: |
+          set -e
+          SDK_ROOT="$HOME/Android/Sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/cmdline-tools/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+          fi
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> $GITHUB_ENV
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "$SDK_ROOT/platform-tools" >> $GITHUB_PATH
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" > /dev/null
+
       - name: Install Godot
         run: |
           wget -q "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           unzip -q "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
           chmod +x "Godot_v${GODOT_VERSION}-stable_linux.x86_64"
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --version
 
       - name: Install export templates
         run: |
@@ -52,7 +73,13 @@ jobs:
         run: |
           mkdir -p .godot
           chmod -R 777 .
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --import
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . --editor --quit
+
+      - name: Export Android APK
+        run: |
+          mkdir -p build/android
+          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . \
+            --export-debug "Android" "build/android/${EXPORT_NAME}.apk"
 
       - name: Export Linux
         run: |
@@ -60,13 +87,7 @@ jobs:
           ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . \
             --export-release "Linux" "build/linux/${EXPORT_NAME}.x86_64"
 
-      - name: Export Web
-        run: |
-          mkdir -p build/web
-          ./Godot_v${GODOT_VERSION}-stable_linux.x86_64 --headless --path . \
-            --export-release "Web" "build/web/index.html"
-
-      - name: Upload
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: builds
